@@ -1318,7 +1318,7 @@ function paintTimer(){
     $$('canvas[data-dt=tv]').forEach(e=>{e.dataset.p=i.frac;e.dataset.ms=i.ms;e.dataset.tone=i.tone;dtDraw(e)});
     $$('[data-tone]').forEach(e=>e.setAttribute('data-tone',i.tone));
   }
-  if(S.sess)$$('[data-tv=wo]').forEach(e=>e.textContent=hms(Date.now()-S.sess.s));
+  if(S.sess)$$('[data-tv=wo]').forEach(e=>e.textContent=hms((S.sess.pa||Date.now())-S.sess.s));
 }
 setInterval(tick,250);
 
@@ -2152,7 +2152,7 @@ function wkView(){
   }
   const guide=s.exs.length?`<div class="card gold"><div class="row sp"><div><div style="font-weight:700">Guided workout</div><div class="mu sm">A timer runs every set and rest for you.</div></div><button class="btn s" data-act="gdOpen">Start</button></div></div>`:'';
   const coach=LVL()==='beginner'?`<div class="card gold"><div class="lbl">Coach</div><p class="sm" style="margin:8px 0">Warm up for 5 minutes first. Watch the ▶ Form video for each exercise. Light weights, slow reps, breathe out on the effort.</p><div class="row wrap"><button class="btn s dark" data-act="warm">Start 5-min warm-up</button><button class="btn s ghost" data-act="tab" data-a="learn">Learn more</button></div></div>`:'';
-  return`${guide}${coach}<div class="row sp" style="margin-top:10px"><div><div class="lbl">Workout time</div><div class="big" data-tv="wo">0:00</div></div><div class="row"><button class="btn ghost s" data-act="discardAsk">Discard</button><button class="btn s" data-act="finish">Finish</button></div></div>
+  return`${guide}${coach}<div class="row sp" style="margin-top:10px"><div><div class="lbl">${S.sess.ns?'Timer not started':S.sess.pa?'Paused':'Workout time'}</div><div class="big" data-tv="wo">0:00</div></div><div class="row" style="flex-wrap:wrap;justify-content:flex-end;gap:8px"><button class="btn ghost s" data-act="discardAsk">Discard</button>${S.sess.ns?'<button class="btn dark s" data-act="sstart">Start timer</button>':`<button class="btn dark s" data-act="spause">${S.sess.pa?'Resume':'Pause'}</button>`}<button class="btn s" data-act="finish">Finish</button></div></div>
   ${s.exs.length?s.exs.map(wxCard).join(''):'<div class="empty">No exercises yet. Add some from the library.</div>'}
   <button class="btn dark blk" data-act="tab" data-a="lib">+ Add exercise</button>${s.exs.length?'<button class="btn ghost blk" data-act="shareWk" style="margin-top:10px">Share this workout</button>':''}${bubble(2)}`;
 }
@@ -3495,7 +3495,7 @@ function minutesToday(){
   const t=today();let m=0;
   allSessions().forEach(s=>{if(s.s&&dk0(s.s)===t)m+=clamp(((s.e||s.s)-s.s)/60000,0,180)});
   (S.acts||[]).forEach(a=>{if(a.d===t)m+=+a.min||0});
-  if(S.sess&&dk0(S.sess.s)===t)m+=clamp((Date.now()-S.sess.s)/60000,0,180);
+  if(S.sess&&dk0(S.sess.s)===t)m+=clamp(((S.sess.pa||Date.now())-S.sess.s)/60000,0,180);
   return Math.round(m);
 }
 function dk0(ms){const d=new Date(ms);return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')}
@@ -4390,6 +4390,35 @@ document.addEventListener('change',e=>{
 .shprev canvas{height:min(58vh,640px);width:auto;max-width:100%;aspect-ratio:1080/1920;image-rendering:auto}
 .gd.shr>div{max-width:560px}
 `;document.head.appendChild(st)}
+
+/* ================= WORKOUT CLOCK: pause/resume, and a choice before an empty workout starts timing (v2.6.2) =================
+   A paused session keeps `pa` (when it paused). Resuming moves the start time forward by the pause, so every
+   duration, calorie and history figure that uses `s.s` automatically leaves the paused time out. `ns` = "not started yet". */
+function sessResume(){
+  const s=S.sess;if(!s||!s.pa)return;
+  s.s+=Date.now()-s.pa;s.pa=0;delete s.ns;saveActive();
+}
+MODALS2.emptychoice=m=>sheet('Start an empty workout',`<p class="mu sm" style="margin:0 0 12px">Do you want the timer to start now, or pick your exercises first?</p>
+  <button class="btn blk" data-act="emptyGo" data-a="now">Start the timer now</button>
+  <button class="btn dark blk" style="margin-top:10px" data-act="emptyGo" data-a="pick">Pick exercises first</button>
+  <p class="mu xs" style="margin:10px 0 0">If you pick first, the timer waits. It starts when you press Start timer or log your first set.</p>`);
+Object.assign(A,{
+  startEmpty(){S.modal={type:'emptychoice'};render()},
+  emptyGo(a){
+    S.modal=null;startSession([]);
+    if(a==='pick'){S.sess.pa=S.sess.s;S.sess.ns=1;saveActive();S.tab='lib'}
+    render();
+  },
+  spause(){
+    const s=S.sess;if(!s||s.ns)return;
+    if(s.pa){sessResume();toast('Resumed')}else{s.pa=Date.now();saveActive();toast('Paused')}
+    render();
+  },
+  sstart(){sessResume();render()}
+});
+{const _lg=A.logset;A.logset=function(){sessResume();return _lg.apply(this,arguments)}}
+{const _gs=A.gdStart;A.gdStart=function(){sessResume();return _gs.apply(this,arguments)}}
+{const _fi=A.finish;A.finish=function(){if(S.sess&&S.sess.sets.length)sessResume();return _fi.apply(this,arguments)}}
 
 Object.assign(A,{
  lookSet(k,v){LOOK[k]=(k==='px')?+v:v;saveLook();applySky(true);render();dtPaintAll()},
